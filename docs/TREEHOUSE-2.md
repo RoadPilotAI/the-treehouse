@@ -62,3 +62,15 @@ References: [OpenAI Responses API](https://platform.openai.com/docs/api-referenc
 - End-to-end live provider validation, model compatibility, provider data retention, multi-process stress and crash tests. SQLite is local storage; the ledger is not a cryptographic authentication or immutable audit mechanism.
 
 Next gate: run a bounded two-call synthetic live exchange with Ground Control's approval. Confirm actual API responses, model attribution, persistence and billing before enabling any further automation.
+
+### Guided two-call restart launcher
+
+To run the controlled experiment on a machine with Internet access, open a terminal in the repository's `treehouse2` directory:
+
+```sh
+python live_smoke.py
+```
+
+If the environment variables are missing, the launcher prompts for the two API keys using hidden input, plus the exact model IDs available to the respective API accounts. Keys are held in process environment only (including child processes) and never written to the evidence database. It requires interactive confirmation before the first call. The first call asks Chipmunk to invent a two-word check phrase; the second runs in a fresh hub process and asks Gray Squirrel to reproduce it from the durable conversation before challenging the proposed test. A malformed first reply stops the test before the second request. The test reports a PASS only if both recorded turns and the exact phrase match.
+
+Get keys directly through the provider's portals, not through chat: [OpenAI API keys](https://platform.openai.com/api-keys), [Google AI Studio API keys](https://aistudio.google.com/apikey). Model identifiers must be selected from the provider's available models; the script does not guess account access. Keep the generated local evidence database outside the repository and do not publish it. A pass demonstrates the two-call synthetic exchange and data persistence, not long-session memory or autonomous operation.

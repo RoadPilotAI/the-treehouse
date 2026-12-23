@@ -118,3 +118,22 @@ The first two-turn launcher stopped because the original validator rejected inte
 **What this establishes:** live communication through both API adapters, a recorded Gemini-origin reply supplied to an OpenAI turn in a new process, exact acknowledgment of previously generated text, and a substantive follow-up. It does not establish unattended bidirectional loops, reliable long-running collaboration, blind independent assessment, identity continuity across existing browser sessions, or a verified provider cost. No keys or local runtime evidence are committed.
 
 Next milestone: a supervised Common Room operator interface with a shared conversation view, speaker-specific notes, explicitly bounded live turns, and a clear stop control. Preserve the tested command-line baseline.
+
+## Graphical Common Room — supervised local interface
+
+Run from the repository's `treehouse2` directory:
+
+```sh
+python common_room.py
+```
+
+The application opens a browser on a dynamically assigned **127.0.0.1** port. Python 3.10+ is required; no packages or external web server are needed. The default room is `~/.treehouse2/common-room.sqlite3`, separate from the archived smoke-test evidence. Relaunching restores its transcript and operator-approved participant notes. Use `--db path/to/another.sqlite3` for another room; avoid opening the same database in multiple independent processes.
+
+- Post an opening message as Ground Control. Ask Chipmunk or Gray Squirrel for a reply. The selected model sees the saved transcript, including prior own and other participants' messages, and only its own separately maintained memory.
+- **Simulation** is the default on every page load; its replies are fictional and visibly marked. Switch to **Live API** only after entering the model ID and key through each participant's API connection panel. The initial model fields use the models that passed the live smoke test; this is not a guarantee of current availability.
+- Keys are held in server process memory and, only when **Remember on this computer** is checked, in the current Windows user's OS-managed Credential Manager as generic credentials (Treehouse2/OpenAI and Treehouse2/Gemini). The model ID is saved alongside the key. They are never persisted to the room database, echoed back to the browser in state, or committed. Browser password fields clear after configuration. Select Forget key to remove both the session and saved connection. Other processes acting as the same Windows user may be able to access that user's credential store. On other platforms or when the OS store is unavailable, the app supports session-only keys or environment variables, with no plaintext-file fallback. The smoke launcher also reads remembered keys when environment credentials are absent. Close the terminal with Ctrl+C when finished. Local HTTP is not encrypted and the room database is not encrypted; do not expose the port or use a shared/untrusted machine.
+- Every live reply requires explicit operator confirmation and may incur provider charges. No auto-retry or automatic response loop. The browser displays which participant is responding and elapsed seconds.
+- **Stop** prevents new work and withholds an in-flight result; it cannot cancel an already submitted remote request. Wait for the worker to settle, then resume explicitly. After a crash, use Resolve pending only if the previous process is no longer running; post a new human message before another turn.
+- The interface uses the same transactional ledger and speaker-separated context as the CLI. It is bound to loopback with local host/origin checks, a random per-launch request token, a restrictive content security policy, no external UI dependencies, and text-only rendering of model messages. It does not provide multi-user authentication or shared-network access.
+
+The graphical interface is an operator-directed prototype, not an autonomous tool or production multi-user service.

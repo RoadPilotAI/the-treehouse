@@ -80,6 +80,15 @@ class SmokeTests(unittest.TestCase):
     def test_single_provider_config_does_not_require_other_key(self):
         configure(("gpt",))
 
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("live_smoke.credential_store")
+    def test_cli_reuses_remembered_connection(self, store):
+        store.return_value.load.return_value=("fixture-key","fixture-model")
+        configure(("gpt",))
+        self.assertEqual(os.environ["OPENAI_API_KEY"],"fixture-key")
+        self.assertEqual(os.environ["OPENAI_MODEL"],"fixture-model")
+        store.return_value.load.assert_called_once_with("gpt")
+
     @patch("live_smoke.time.monotonic", side_effect=[0, 5, 7])
     @patch("live_smoke.subprocess.Popen")
     def test_visible_progress(self, popen, clock):

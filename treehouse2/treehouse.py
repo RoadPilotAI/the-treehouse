@@ -152,9 +152,11 @@ class Room:
     def note(self, speaker, text):
         if speaker not in AI:
             raise RoomError("Memory must belong to a registered AI.")
+        if not isinstance(text, str) or len(text) > MAX_TEXT:
+            raise RoomError(f"Memory must contain at most {MAX_TEXT} characters.")
         with self.atomic():
             self.assert_open()
-            self.db.execute("INSERT INTO notes(speaker,text,created) VALUES(?,?,?)", (speaker, clean(text), now()))
+            self.db.execute("INSERT INTO notes(speaker,text,created) VALUES(?,?,?)", (speaker, text.strip(), now()))
 
     def history(self):
         rows = self.db.execute("SELECT * FROM messages ORDER BY id").fetchall()
@@ -286,11 +288,13 @@ def post_json(url, headers, body):
 
 
 class LiveAdapter:
-    def __init__(self, speaker):
+    def __init__(self, speaker, *, key=None, model=None):
+        if speaker not in AI:
+            raise RoomError("Unknown AI participant.")
         self.speaker = speaker
         provider = "OPENAI" if speaker == "gpt" else "GEMINI"
-        self.key = os.environ.get(provider + "_API_KEY", "").strip()
-        self.model = os.environ.get(provider + "_MODEL", "").strip()
+        self.key = (os.environ.get(provider + "_API_KEY", "") if key is None else key).strip()
+        self.model = (os.environ.get(provider + "_MODEL", "") if model is None else model).strip()
         if not self.key or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", self.model):
             raise RoomError(f"Set {provider}_API_KEY and {provider}_MODEL before enabling a live turn.")
 

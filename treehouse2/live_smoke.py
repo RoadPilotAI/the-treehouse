@@ -13,6 +13,7 @@ import warnings
 from datetime import datetime, timezone
 
 from treehouse import LiveAdapter, Room, RoomError
+from credentials import CredentialError, credential_store
 
 SCRIPT = Path(__file__).with_name("treehouse.py").resolve()
 PROVIDERS = {"gpt": ("OPENAI", "Gray Squirrel (OpenAI)"), "gem": ("GEMINI", "Chipmunk (Gemini)")}
@@ -164,10 +165,22 @@ def continue_experiment(path, run=child):
 
 
 def configure(speakers=("gpt", "gem")):
+    store = credential_store()
     for speaker in speakers:
         name, _ = PROVIDERS[speaker]
         key = name + "_API_KEY"
         model = name + "_MODEL"
+        if not os.environ.get(key, "").strip():
+            try:
+                saved = store.load(speaker)
+                if saved:
+                    saved_key, saved_model = saved
+                    os.environ[key] = saved_key
+                    if not os.environ.get(model, "").strip():
+                        os.environ[model] = saved_model
+                    print(f"Loaded {name} connection from Windows Credential Manager.")
+            except CredentialError:
+                print(f"Could not read the remembered {name} connection; enter the key for this session.")
         if not os.environ.get(key, "").strip():
             if not sys.stdin.isatty():
                 raise RoomError(f"Set {key} securely or run the launcher in an interactive terminal.")

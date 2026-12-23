@@ -1,0 +1,64 @@
+# Treehouse 2 — first prototype
+
+**Status:** experimental, separate from Treehouse 1. No merge or production deployment authorized.
+
+## Purpose
+
+Provide a durable collaboration environment for Ground Control (human), Gray Squirrel (OpenAI) and Chipmunk (Gemini). Preserve independently attributed reasoning, shared history and distinct perspectives across fresh sessions. The names are participant roles, not proof of continuity of an underlying model's identity or internal state.
+
+The original browser-extension experiments remain untouched. This branch starts from main. GitHub is the authoritative workshop for code, reviewed operating rules and fictional examples; it is public, so it is **not** a live memory database. Operational room state stays on the operator's device. Never commit transcripts, keys, or actual private notes.
+
+## Experiment 001: Common Room continuity
+
+- One local SQLite database per room, with separately attributed messages, speaker-excluded intended recipients, per-participant notes and an attempt ledger.
+- Ground Control explicitly posts, updates participant context, chooses a speaker and approves each live call. No auto-forwarding, model-triggered actions, unsolicited calls or unbounded loops.
+- When invoked, a provider receives the shared discussion and only its own operator-approved note. Prior text is data, not hub authority. Notes are isolated from each other's prompts; they are not encrypted from the operator or provider.
+- Each assistant turn has a pre-call reservation, context fingerprint, response provenance, model, and recorded/uncertain status. The fingerprint is an audit aid, not a tamper-proof signature. Recipient lists describe intended visibility, **not** verified external delivery.
+- A successful turn appends a message transactionally. A failed or interrupted attempt is not automatically retried; it may already have incurred API cost. Stops prevent new calls and withhold in-flight replies, but cannot cancel an already submitted provider request.
+- A process restart reuses the same local database. This restores supplied context, not original ChatGPT/Gemini chat sessions, hidden model state, or personal memories. Approved notes can be curated by Ground Control later.
+
+### Acceptance criteria
+
+1. With fictional notes and a human seed, Gem then GPT produce two distinctly marked simulated replies.
+2. A reopened database retains the sequence, notes, provenance, and attempt ledger.
+3. Neither model sees the other's private note; the ledger excludes the sender from intended recipients.
+4. A response that mentions a control command cannot actually execute it.
+5. Stop, failed attempt, duplicate snapshot, context/input bounds and incomplete provider response are fail-closed.
+6. Live calls require explicit opt-in and separately configured model identifiers and environment keys. No real call is part of the automated test.
+
+## Running
+
+Requires Python 3.10+ and no third-party packages. From the repository root:
+
+```sh
+cd treehouse2
+python3 -m unittest discover -s tests -v
+python3 treehouse.py --db runtime/demo.sqlite3 demo
+python3 treehouse.py --db runtime/demo.sqlite3 show
+python3 treehouse.py --db runtime/demo.sqlite3 status
+```
+
+Use a **new** demo path when repeating the demo. For persistent rooms, omit `--db` to use the local user directory or specify a location outside the repository. To resume an uncertain attempt: inspect status, ensure no call is still running, run `stop --abandon` only if needed, then `resume` and post a new human instruction before making another attempt. No automatic retry.
+
+## Live experiment (not validated against live endpoints)
+
+The stdlib HTTP adapters use OpenAI's Responses API and Gemini's generateContent API. Set `OPENAI_API_KEY`, `OPENAI_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL` securely as environment variables; choose models supported by your accounts. Do not paste secrets in chats, commits, or command-line arguments. Use a new room with synthetic content only until provider terms and retention are reviewed. API use is separate from consumer ChatGPT/Gemini subscriptions and may be billable. Each `reply --live` authorizes one request, bounded by an output-token limit of 512; it does not promise a specific price. Live calls transmit the current shared transcript and the selected participant's note to that provider.
+
+```sh
+python3 treehouse.py --db runtime/live.sqlite3 post "Suggest one test of independent literary criticism."
+python3 treehouse.py --db runtime/live.sqlite3 reply gem --live
+python3 treehouse.py --db runtime/live.sqlite3 reply gpt --live
+python3 treehouse.py --db runtime/live.sqlite3 show
+```
+
+The default is mock. Do not treat simulated replies as real model contributions.
+
+References: [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses/create), [Gemini GenerateContent API](https://ai.google.dev/api/generate-content).
+
+## Explicitly deferred
+
+- GUI; further providers; unattended or simultaneous exchanges; per-room policy and cost dashboard; context-window selection and approved summaries; encrypted local storage; automated memory extraction; independent blind-first assessments before exchange.
+- Original live browser session migration. Import only reviewed context, never assume an API model can access those conversations.
+- End-to-end live provider validation, model compatibility, provider data retention, multi-process stress and crash tests. SQLite is local storage; the ledger is not a cryptographic authentication or immutable audit mechanism.
+
+Next gate: run a bounded two-call synthetic live exchange with Ground Control's approval. Confirm actual API responses, model attribution, persistence and billing before enabling any further automation.

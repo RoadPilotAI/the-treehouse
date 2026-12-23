@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hmac
 import json
 import os
@@ -9,110 +10,115 @@ from pathlib import Path
 import secrets
 import sys
 import threading
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-from treehouse import AI, MAX_CONTEXT, LiveAdapter, MockAdapter, Room, RoomError
-from credentials import CredentialError, credential_store
+from treehouse import (HUMAN, HUMAN_ALIAS, MAX_CONTEXT, MAX_LIMIT, PROVIDERS, LiveAdapter, Room, RoomError)
+from coordinator import DEADLINE_SECONDS, Coordinator, SimulatedParticipant
+from credentials import ORIGINAL_PAIRS, CredentialError, credential_store, slot
 
 DEFAULT_DB = Path.home() / ".treehouse2" / "common-room.sqlite3"
 WEB = Path(__file__).with_name("web")
-DEFAULT_MODELS = {"gpt": "gpt-6.1-terra", "gem": "gemini-3.5-flash-lite"}
-PROVIDERS = {"gpt": "OPENAI", "gem": "GEMINI"}
 MAX_REQUEST = 64 * 1024
 
 
 class CommonRoom:
-    def __init__(self, path, mock_factory=MockAdapter, live_factory=LiveAdapter, store=None):
+    def __init__(self, path, mock_factory=SimulatedParticipant, live_factory=LiveAdapter, store=None,
+                 deadline=DEADLINE_SECONDS):
         self.path = Path(path).expanduser().resolve()
         self._lock = threading.RLock()
-        self.active = None
-        self.error = ""
         self.mock_factory = mock_factory
         self.live_factory = live_factory
         self.credentials = {}
-        self.models = dict(DEFAULT_MODELS)
+        self.models = {}
         self.store = store if store is not None else credential_store()
         self.remembered = set()
         self.vault_error = ""
-        for speaker, prefix in PROVIDERS.items():
-            key = os.environ.get(prefix + "_API_KEY", "").strip()
-            model = os.environ.get(prefix + "_MODEL", DEFAULT_MODELS[speaker]).strip()
+        with self._room() as room:
+            room.recover()
+            people = room.participants()
+        for person in people:
+            self._load_connection(person)
+        self.coordinator = Coordinator(self.path, self._lock, self._adapter, deadline)
+
+    @contextmanager
+    def _room(self):
+        room = Room(self.path)
+        try:
+            yield room
+        finally:
+            room.close()
+
+    def _load_connection(self, person):
+        """Find this participant's key for its current provider (environment, then secure store)."""
+        pid, provider = person["id"], person["provider"]
+        info = PROVIDERS[provider]
+        self.credentials.pop(pid, None)
+        self.remembered.discard(pid)
+        key, env_model = "", ""
+        if (pid, provider) in ORIGINAL_PAIRS:
+            key = os.environ.get(info["env"] + "_API_KEY", "").strip()
+            env_model = os.environ.get(info["env"] + "_MODEL", "").strip()
+        model = person["model"] or env_model or info["default_model"]
+        try:
+            saved = self.store.load(slot(pid, provider))
+            if saved:
+                key = saved[0]
+                model = person["model"] or saved[1]
+                self.remembered.add(pid)
+        except CredentialError as exc:
+            self.vault_error = str(exc)
+        self.models[pid] = model
+        if key:
             try:
-                saved = self.store.load(speaker)
-                if saved:
-                    key, model = saved
-                    self.remembered.add(speaker)
-            except CredentialError as exc:
-                self.vault_error = str(exc)
-            if key:
-                try:
-                    live_factory(speaker, key=key, model=model)
-                    self.credentials[speaker] = key
-                    self.models[speaker] = model
-                except RoomError:
-                    if speaker in self.remembered:
-                        self.vault_error = "A saved connection is invalid; reconfigure that participant."
-        Room(self.path).close()
+                self.live_factory(pid, key=key, model=model, provider=provider)
+                self.credentials[pid] = key
+            except RoomError:
+                if pid in self.remembered:
+                    self.vault_error = "A saved connection is invalid; reconfigure that participant."
+
+    def _adapter(self, person, mode):
+        if mode != "live":
+            return self.mock_factory()
+        pid = person["id"]
+        if pid not in self.credentials:
+            raise RoomError("no API key is configured.")
+        return self.live_factory(pid, key=self.credentials[pid], model=self.models[pid],
+                                 provider=person["provider"])
 
     def state(self):
-        with self._lock:
-            room = Room(self.path)
-            try:
-                history = room.history()
-                attempts = room.attempts()
-                pending = any(a["state"] == "pending" for a in attempts)
-                last = history[-1] if history else None
-                uncertain = any(a["state"] == "uncertain" and last and a["snapshot"] == last["id"]
-                                for a in attempts)
-                contexts = {speaker: room.context(speaker) for speaker in AI}
-                return {
-                    "room": self.path.name,
-                    "stopped": room.stopped(),
-                    "pending": pending,
-                    "uncertain": uncertain,
-                    "active": {"speaker": self.active["speaker"], "mode": self.active["mode"],
-                               "elapsed": int(time.monotonic()-self.active["started"])}
-                              if self.active else None,
-                    "error": self.error,
-                    "vault_available": self.store.available,
-                    "vault_error": self.vault_error,
-                    "messages": [{k: row[k] for k in ("id", "speaker", "text", "source", "model", "created")}
-                                 for row in history],
-                    "participants": {
-                        speaker: {"configured": speaker in self.credentials,
-                                  "remembered": speaker in self.remembered,
-                                  "model": self.models[speaker],
-                                  "note": contexts[speaker].memory,
-                                  "context_chars": len(contexts[speaker].payload())}
-                        for speaker in AI
-                    },
-                    "last_attempt": {k: attempts[-1][k] for k in ("speaker", "mode", "state", "reason")}
-                                    if attempts else None,
-                    "max_context": MAX_CONTEXT,
-                }
-            finally:
-                room.close()
-
-    def _worker(self, speaker, adapter, mode):
-        room = None
-        failure = ""
-        try:
-            room = Room(self.path)
-            room.turn(speaker, adapter, mode)
-        except RoomError as exc:
-            failure = str(exc)
-        except Exception:
-            # Never display stack traces or raw provider payloads in the browser.
-            failure = "The turn failed locally. Inspect the room status; no automatic retry."
-        finally:
-            if room:
-                room.close()
-            with self._lock:
-                self.error = failure
-                self.active = None
+        with self._lock, self._room() as room:
+            people = room.participants()
+            aliases = {p["id"]: p["alias"] for p in people}
+            aliases[HUMAN] = HUMAN_ALIAS
+            participants = []
+            for p in people:
+                ctx = room.context(p["id"])
+                participants.append({
+                    "id": p["id"], "alias": p["alias"], "provider": p["provider"],
+                    "provider_label": PROVIDERS[p["provider"]]["label"],
+                    "instructions": p["instructions"], "active": bool(p["active"]),
+                    "configured": p["id"] in self.credentials, "remembered": p["id"] in self.remembered,
+                    "model": self.models[p["id"]], "note": ctx.memory,
+                })
+            status = self.coordinator.status()
+            return {
+                "room": self.path.name,
+                "stopped": room.stopped(),
+                "cycle": status,
+                "limit": room.limit(),
+                "max_limit": MAX_LIMIT,
+                "providers": {name: info["label"] for name, info in PROVIDERS.items()},
+                "vault_available": self.store.available,
+                "vault_error": self.vault_error,
+                "messages": [{"id": m["id"], "speaker": m["speaker"],
+                              "name": aliases.get(m["speaker"], m["alias"]),
+                              **{k: m[k] for k in ("text", "source", "model", "provider", "created")}}
+                             for m in room.history()],
+                "participants": participants,
+                "max_context": MAX_CONTEXT,
+            }
 
     def action(self, payload):
         """Serialize local operator actions; never hold the lock across a provider request."""
@@ -120,99 +126,91 @@ class CommonRoom:
         speaker = payload.get("speaker")
         with self._lock:
             if action == "stop":
-                room = Room(self.path)
-                try:
+                self.coordinator.cancel()
+                with self._room() as room:
                     room.stop()
-                finally:
-                    room.close()
-                self.error = ""
                 return
-            if self.active:
-                raise RoomError("Wait for the current turn to settle, or press Stop.")
-            if action == "configure":
-                if speaker not in AI:
-                    raise RoomError("Unknown participant.")
-                key = payload.get("key", "")
-                model = payload.get("model", "")
-                if not isinstance(key, str) or not isinstance(model, str) or len(key) > 2048:
-                    raise RoomError("Invalid API configuration.")
-                key = key.strip() or self.credentials.get(speaker, "")
-                model = model.strip()
-                self.live_factory(speaker, key=key, model=model)
-                try:
-                    if payload.get("remember") is True:
-                        self.store.save(speaker, key, model)
-                        self.remembered.add(speaker)
-                    elif speaker in self.remembered:
-                        self.store.delete(speaker)
-                        self.remembered.discard(speaker)
-                except CredentialError as exc:
-                    raise RoomError(str(exc)) from None
-                self.credentials[speaker] = key
-                self.models[speaker] = model
-                self.vault_error = ""
+            if action == "send":
+                self._send(payload)
                 return
-            if action == "disconnect":
-                if speaker not in AI:
-                    raise RoomError("Unknown participant.")
-                try:
-                    self.store.delete(speaker)
-                except CredentialError as exc:
-                    raise RoomError(str(exc)) from None
-                self.remembered.discard(speaker)
-                self.credentials.pop(speaker, None)
-                self.vault_error = ""
-                return
-
-            room = Room(self.path)
-            try:
-                if action == "post":
-                    room.post(payload.get("text"))
-                elif action == "note":
+            # Everything below changes settings, so it waits for a quiet room.
+            if self.coordinator.running:
+                raise RoomError("Wait for the conversation to settle, or press Stop.")
+            with self._room() as room:
+                if action == "note":
                     room.note(speaker, payload.get("text"))
                 elif action == "resume":
                     room.resume()
-                elif action == "abandon":
-                    if payload.get("confirm") is not True:
-                        raise RoomError("Confirm the prior process is no longer running.")
-                    room.stop(abandon=True)
-                elif action == "reply":
-                    mode = payload.get("mode")
-                    if speaker not in AI or mode not in ("mock", "live"):
-                        raise RoomError("Unknown participant or mode.")
-                    room.assert_open()
-                    history = room.history()
-                    if not history:
-                        raise RoomError("Post an opening message first.")
-                    if history[-1]["speaker"] == speaker:
-                        raise RoomError("A participant cannot reply to itself.")
-                    if any(a["state"] == "uncertain" and a["snapshot"] == history[-1]["id"]
-                           for a in room.attempts()):
-                        raise RoomError("A previous attempt is uncertain. Post a new human message.")
-                    if len(room.context(speaker).payload()) > MAX_CONTEXT:
-                        raise RoomError("Context exceeds the prototype limit. Start a new room with approved notes.")
-                    if mode == "live":
-                        if payload.get("confirm_live") is not True:
-                            raise RoomError("Explicit approval is required for a live API request.")
-                        if speaker not in self.credentials:
-                            raise RoomError("Configure this participant's API key and model first.")
-                        adapter = self.live_factory(speaker, key=self.credentials[speaker],
-                                                    model=self.models[speaker])
-                    else:
-                        adapter = self.mock_factory()
-                    self.error = ""
-                    self.active = {"speaker": speaker, "mode": mode, "started": time.monotonic()}
-                    try:
-                        threading.Thread(target=self._worker, args=(speaker, adapter, mode),
-                                         daemon=True).start()
-                    except Exception:
-                        self.active = None
-                        raise
+                elif action == "limit":
+                    room.set_limit(payload.get("value"))
+                elif action == "add_participant":
+                    pid = room.add_participant(payload.get("alias"), payload.get("provider"))
+                    self._load_connection(room.participant(pid))
+                elif action == "participant":
+                    self._update_participant(room, speaker, payload)
+                elif action == "configure":
+                    self._configure(room, room.participant(speaker), payload)
+                elif action == "disconnect":
+                    self._forget(room.participant(speaker))
+                    self.vault_error = ""
                 else:
                     raise RoomError("Unknown operator action.")
-                self.error = ""
-            finally:
-                room.close()
+
+    def _send(self, payload):
+        mode = payload.get("mode")
+        if mode not in ("mock", "live"):
+            raise RoomError("Unknown conversation mode.")
+        if mode == "live" and payload.get("confirm_live") is not True:
+            raise RoomError("Explicit approval is required for live API requests.")
+        with self._room() as room:
+            _, new = room.say(payload.get("text"), payload.get("client_id", ""))
+        if new:
+            self.coordinator.start(mode)
+
+    def _update_participant(self, room, speaker, payload):
+        before = room.participant(speaker)
+        provider = payload.get("provider")
+        # Reject a bad form before touching the saved key.
+        room.check_participant(speaker, payload.get("alias"), provider, payload.get("instructions"))
+        if type(payload.get("active")) is not bool:
+            raise RoomError("Active status must be on or off.")
+        if provider != before["provider"]:
+            # A key belongs to one provider. Remove it before it could be sent to another.
+            self._forget(before)
+        room.update_participant(speaker, alias=payload.get("alias"), provider=provider,
+                                instructions=payload.get("instructions"), active=payload.get("active"))
+        if provider != before["provider"]:
+            self._load_connection(room.participant(speaker))
+
+    def _forget(self, person):
+        try:
+            self.store.delete(slot(person["id"], person["provider"]))
+        except CredentialError as exc:
+            raise RoomError(str(exc)) from None
+        self.remembered.discard(person["id"])
+        self.credentials.pop(person["id"], None)
+
+    def _configure(self, room, person, payload):
+        pid, provider = person["id"], person["provider"]
+        key, model = payload.get("key", ""), payload.get("model", "")
+        if not isinstance(key, str) or not isinstance(model, str) or len(key) > 2048:
+            raise RoomError("Invalid API configuration.")
+        key = key.strip() or self.credentials.get(pid, "")
+        model = model.strip()
+        self.live_factory(pid, key=key, model=model, provider=provider)
+        try:
+            if payload.get("remember") is True:
+                self.store.save(slot(pid, provider), key, model)
+                self.remembered.add(pid)
+            elif pid in self.remembered:
+                self.store.delete(slot(pid, provider))
+                self.remembered.discard(pid)
+        except CredentialError as exc:
+            raise RoomError(str(exc)) from None
+        room.set_model(pid, model)
+        self.credentials[pid] = key
+        self.models[pid] = model
+        self.vault_error = ""
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -328,7 +326,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        if app.active:
+        if app.coordinator.running:
             app.action({"action": "stop"})
         server.server_close()
     return 0

@@ -6,7 +6,18 @@ from ctypes import wintypes
 import json
 import os
 
+# The two original targets are unchanged so that previously remembered keys keep working.
 TARGETS = {"gpt": "Treehouse2/OpenAI", "gem": "Treehouse2/Gemini"}
+ORIGINAL_PAIRS = {("gpt", "openai"), ("gem", "gemini")}
+
+
+def slot(participant, provider):
+    """Storage name for one participant's key at one provider, so a key never follows to another provider."""
+    return participant if (participant, provider) in ORIGINAL_PAIRS else f"{participant}/{provider}"
+
+
+def target(name):
+    return TARGETS.get(name) or "Treehouse2/participant/" + name
 CRED_TYPE_GENERIC = 1
 CRED_PERSIST_LOCAL_MACHINE = 2
 ERROR_NOT_FOUND = 1168
@@ -81,7 +92,7 @@ class WindowsCredentialStore:
 
     def load(self, speaker):
         pointer = self.credential_pointer()
-        if not self.api.CredReadW(TARGETS[speaker], CRED_TYPE_GENERIC, 0, ctypes.byref(pointer)):
+        if not self.api.CredReadW(target(speaker), CRED_TYPE_GENERIC, 0, ctypes.byref(pointer)):
             code = ctypes.get_last_error()
             if code == ERROR_NOT_FOUND:
                 return None
@@ -100,7 +111,7 @@ class WindowsCredentialStore:
         buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
         entry = CredentialW()
         entry.Type = CRED_TYPE_GENERIC
-        entry.TargetName = TARGETS[speaker]
+        entry.TargetName = target(speaker)
         entry.Comment = "Treehouse 2 provider API connection"
         entry.CredentialBlobSize = len(data)
         entry.CredentialBlob = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte))
@@ -113,7 +124,7 @@ class WindowsCredentialStore:
             ctypes.memset(buffer, 0, len(data))
 
     def delete(self, speaker):
-        if not self.api.CredDeleteW(TARGETS[speaker], CRED_TYPE_GENERIC, 0):
+        if not self.api.CredDeleteW(target(speaker), CRED_TYPE_GENERIC, 0):
             code = ctypes.get_last_error()
             if code != ERROR_NOT_FOUND:
                 raise CredentialError(f"Windows Credential Manager could not remove the key (error {code}).")

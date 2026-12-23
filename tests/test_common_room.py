@@ -16,14 +16,14 @@ from credentials import SessionOnlyStore
 
 def wait_idle(app):
     deadline = time.monotonic() + 3
-    while app.state()["active"]:
+    while app.coordinator.running:
         if time.monotonic() > deadline:
             raise AssertionError("Worker did not settle")
         time.sleep(.01)
 
 
 class CapturedAdapter:
-    def __init__(self, speaker, *, key, model):
+    def __init__(self, speaker, *, key, model, provider):
         if not key or not model:
             raise RoomError("Configuration missing")
         self.speaker, self.model = speaker, model
@@ -53,61 +53,58 @@ class ControlTests(unittest.TestCase):
         self.tmp.cleanup()
 
     @patch.dict(os.environ, {}, clear=True)
-    def test_mock_turns_and_restart(self):
+    def test_mock_exchange_and_restart(self):
         app = CommonRoom(self.path)
-        app.action({"action": "post", "text": "Opening"})
         app.action({"action": "note", "speaker": "gem", "text": "Gem-only"})
         app.action({"action": "note", "speaker": "gpt", "text": "GPT-only"})
-        app.action({"action": "reply", "speaker": "gem", "mode": "mock"})
-        wait_idle(app)
-        app.action({"action": "reply", "speaker": "gpt", "mode": "mock"})
+        app.action({"action": "send", "text": "Opening", "mode": "mock"})
         wait_idle(app)
         state = CommonRoom(self.path).state()
         self.assertEqual([m["speaker"] for m in state["messages"]], ["human", "gem", "gpt"])
         self.assertEqual([m["source"] for m in state["messages"]], ["human", "mock", "mock"])
-        self.assertEqual(state["participants"]["gem"]["note"], "Gem-only")
+        self.assertEqual(state["participants"][0]["note"], "Gem-only")
         app.action({"action": "note", "speaker": "gem", "text": ""})
-        self.assertEqual(app.state()["participants"]["gem"]["note"], "")
+        self.assertEqual(app.state()["participants"][0]["note"], "")
 
     @patch.dict(os.environ, {}, clear=True)
     def test_live_confirmation_config_isolation_and_no_key_echo(self):
         app = CommonRoom(self.path, live_factory=CapturedAdapter)
         app.action({"action": "configure", "speaker": "gpt", "key": "fixture-secret", "model": "fixture-model"})
-        app.action({"action": "post", "text": "Opening"})
         app.action({"action": "note", "speaker": "gpt", "text": "Own note"})
         app.action({"action": "note", "speaker": "gem", "text": "Other note"})
         with self.assertRaises(RoomError):
-            app.action({"action": "reply", "speaker": "gpt", "mode": "live"})
+            app.action({"action": "send", "text": "Opening", "mode": "live"})
+        self.assertEqual(app.state()["messages"], [])
         self.assertNotIn("fixture-secret", json.dumps(app.state()))
-        app.action({"action": "reply", "speaker": "gpt", "mode": "live", "confirm_live": True})
+        app.action({"action": "send", "text": "Opening", "mode": "live", "confirm_live": True})
         wait_idle(app)
         self.assertEqual(app.state()["messages"][-1]["text"], "fixture:Own note")
         self.assertEqual(app.state()["messages"][-1]["source"], "live")
         app.action({"action": "disconnect", "speaker": "gpt"})
-        self.assertFalse(app.state()["participants"]["gpt"]["configured"])
+        self.assertFalse(app.state()["participants"][1]["configured"])
 
     @patch.dict(os.environ, {}, clear=True)
     def test_remembered_key_restored_and_forgotten_without_database_secret(self):
         vault=FakeVault()
         app=CommonRoom(self.path,live_factory=CapturedAdapter,store=vault)
         app.action({"action":"configure","speaker":"gem","key":"fixture-secret","model":"fixture-model","remember":True})
-        self.assertTrue(app.state()["participants"]["gem"]["remembered"])
+        self.assertTrue(app.state()["participants"][0]["remembered"])
         resumed=CommonRoom(self.path,live_factory=CapturedAdapter,store=vault)
-        self.assertTrue(resumed.state()["participants"]["gem"]["configured"])
-        self.assertEqual(resumed.state()["participants"]["gem"]["model"],"fixture-model")
+        self.assertTrue(resumed.state()["participants"][0]["configured"])
+        self.assertEqual(resumed.state()["participants"][0]["model"],"fixture-model")
         self.assertNotIn("fixture-secret",json.dumps(resumed.state()))
         self.assertNotIn(b"fixture-secret",self.path.read_bytes())
         resumed.action({"action":"disconnect","speaker":"gem"})
-        self.assertFalse(CommonRoom(self.path,live_factory=CapturedAdapter,store=vault).state()["participants"]["gem"]["configured"])
+        self.assertFalse(CommonRoom(self.path,live_factory=CapturedAdapter,store=vault).state()["participants"][0]["configured"])
 
     @patch.dict(os.environ, {}, clear=True)
     def test_unavailable_secure_store_does_not_fallback(self):
         app=CommonRoom(self.path,live_factory=CapturedAdapter,store=SessionOnlyStore())
         with self.assertRaises(RoomError):
             app.action({"action":"configure","speaker":"gpt","key":"fixture-key","model":"fixture-model","remember":True})
-        self.assertFalse(app.state()["participants"]["gpt"]["configured"])
+        self.assertFalse(app.state()["participants"][1]["configured"])
 
-    def test_stop_in_flight_withholds_reply_and_blocks_retry(self):
+    def test_stop_in_flight_withholds_reply(self):
         started, release = threading.Event(), threading.Event()
         class Blocking:
             def generate(self, ctx):
@@ -115,37 +112,27 @@ class ControlTests(unittest.TestCase):
                 release.wait(3)
                 return Reply("late reply","mock")
         app = CommonRoom(self.path, mock_factory=Blocking)
-        app.action({"action":"post", "text":"Opening"})
-        app.action({"action":"reply", "speaker":"gem","mode":"mock"})
+        app.action({"action":"send", "text":"Opening", "mode":"mock"})
         self.assertTrue(started.wait(2))
         app.action({"action":"stop"})
-        with self.assertRaises(RoomError):
-            app.action({"action":"resume"})
+        self.assertFalse(app.coordinator.running)
         release.set()
-        wait_idle(app)
+        time.sleep(.1)
         state = app.state()
         self.assertTrue(state["stopped"])
-        self.assertTrue(state["uncertain"])
         self.assertEqual(len(state["messages"]),1)
-        app.action({"action":"resume"})
-        with self.assertRaises(RoomError):
-            app.action({"action":"reply","speaker":"gpt","mode":"mock"})
-        app.action({"action":"post","text":"New instruction"})
-        self.assertFalse(app.state()["uncertain"])
 
-    def test_orphan_recovery_explicit_only(self):
-        app=CommonRoom(self.path)
-        app.action({"action":"post","text":"Opening"})
+    def test_orphaned_request_is_not_resumed_on_restart(self):
         room=Room(self.path)
+        room.post("Opening")
         room.db.execute("INSERT INTO attempts(speaker,snapshot,mode,context_hash,state,started) VALUES('gem',1,'mock','hash','pending','now')")
         room.close()
-        self.assertTrue(app.state()["pending"])
-        with self.assertRaises(RoomError):
-            app.action({"action":"abandon"})
-        app.action({"action":"abandon","confirm":True})
-        self.assertFalse(app.state()["pending"])
-        self.assertTrue(app.state()["stopped"])
-        self.assertTrue(app.state()["uncertain"])
+        app=CommonRoom(self.path)
+        self.assertFalse(app.coordinator.running)
+        self.assertEqual(len(app.state()["messages"]),1)
+        room=Room(self.path)
+        self.assertEqual(room.attempts()[0]["state"],"uncertain")
+        room.close()
 
 
 class HTTPTests(unittest.TestCase):
@@ -173,7 +160,7 @@ class HTTPTests(unittest.TestCase):
             urlopen(origin+"/api/state")
         self.assertEqual(exc.exception.code,403)
         headers={"X-Treehouse-Token":self.server.token,"Content-Type":"application/json","Origin":"https://example.invalid"}
-        data=json.dumps({"action":"post","text":"test"}).encode()
+        data=json.dumps({"action":"send","text":"test","mode":"mock"}).encode()
         with self.assertRaises(HTTPError) as exc:
             urlopen(Request(origin+"/api/action",data=data,headers=headers))
         self.assertEqual(exc.exception.code,403)

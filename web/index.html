@@ -28,63 +28,19 @@
         <div class="operator-dot" title="You"></div>
       </div>
 
-      <section class="participant-card gem-card" id="card-gem">
-        <div class="participant">
-          <div class="avatar gem-avatar" aria-hidden="true">C</div>
-          <div class="participant-info"><h3>Chipmunk</h3><p>Gemini · <span id="model-gem">Flash-Lite</span></p></div>
-          <span class="connection" id="connection-gem">Not set</span>
-        </div>
-        <details>
-          <summary>API connection</summary>
-          <form class="config-form" data-speaker="gem">
-            <label for="key-gem">API key</label>
-            <input id="key-gem" type="password" autocomplete="off" spellcheck="false" placeholder="Enter Gemini key">
-            <label for="model-input-gem">Model ID</label>
-            <input id="model-input-gem" type="text" spellcheck="false" autocomplete="off">
-            <label class="remember-option"><input id="remember-gem" type="checkbox"> Remember on this computer</label>
-            <p class="vault-help" id="vault-help-gem">Uses Windows Credential Manager when available.</p>
-            <div class="form-actions"><button type="submit">Set connection</button><button type="button" class="link-button disconnect" data-speaker="gem">Forget key</button></div>
-          </form>
-        </details>
-        <details>
-          <summary>Participant memory</summary>
-          <form class="note-form" data-speaker="gem">
-            <label class="sr-only" for="note-gem">Chipmunk's memory</label>
-            <textarea id="note-gem" maxlength="6000" rows="4" placeholder="Operator-approved context for Chipmunk"></textarea>
-            <div class="form-actions"><button type="submit">Save memory</button><span class="note-state" id="note-state-gem"></span></div>
-          </form>
-        </details>
-      </section>
+      <div id="participant-list"></div>
+      <details class="add-participant">
+        <summary>Add participant</summary>
+        <form id="add-form" class="config-form">
+          <label for="add-alias">Display name</label>
+          <input id="add-alias" type="text" maxlength="40" autocomplete="off" required>
+          <label for="add-provider">AI provider</label>
+          <select id="add-provider"></select>
+          <div class="form-actions"><button type="submit">Add</button></div>
+        </form>
+      </details>
 
-      <section class="participant-card gpt-card" id="card-gpt">
-        <div class="participant">
-          <div class="avatar gpt-avatar" aria-hidden="true">G</div>
-          <div class="participant-info"><h3>Gray Squirrel</h3><p>OpenAI · <span id="model-gpt">Terra</span></p></div>
-          <span class="connection" id="connection-gpt">Not set</span>
-        </div>
-        <details>
-          <summary>API connection</summary>
-          <form class="config-form" data-speaker="gpt">
-            <label for="key-gpt">API key</label>
-            <input id="key-gpt" type="password" autocomplete="off" spellcheck="false" placeholder="Enter OpenAI key">
-            <label for="model-input-gpt">Model ID</label>
-            <input id="model-input-gpt" type="text" spellcheck="false" autocomplete="off">
-            <label class="remember-option"><input id="remember-gpt" type="checkbox"> Remember on this computer</label>
-            <p class="vault-help" id="vault-help-gpt">Uses Windows Credential Manager when available.</p>
-            <div class="form-actions"><button type="submit">Set connection</button><button type="button" class="link-button disconnect" data-speaker="gpt">Forget key</button></div>
-          </form>
-        </details>
-        <details>
-          <summary>Participant memory</summary>
-          <form class="note-form" data-speaker="gpt">
-            <label class="sr-only" for="note-gpt">Gray Squirrel's memory</label>
-            <textarea id="note-gpt" maxlength="6000" rows="4" placeholder="Operator-approved context for Gray Squirrel"></textarea>
-            <div class="form-actions"><button type="submit">Save memory</button><span class="note-state" id="note-state-gpt"></span></div>
-          </form>
-        </details>
-      </section>
-
-      <div class="sidebar-foot"><span class="lock-indicator" aria-hidden="true">●</span> Room history stays on this computer. A live turn shares the transcript and that participant's memory with their provider.</div>
+      <div class="sidebar-foot"><span class="lock-indicator" aria-hidden="true">●</span> Room history stays on this computer. A live exchange shares the transcript, and each participant's own instructions and memory, with that participant's provider.</div>
     </aside>
 
     <section class="conversation" aria-label="Common Room conversation">
@@ -94,7 +50,6 @@
           <div class="status-line"><span id="state-dot" class="state-dot"></span><span id="room-status" role="status">Connecting to local room…</span></div>
         </div>
         <div class="room-controls">
-          <button id="abandon" class="secondary warning" hidden>Resolve pending</button>
           <button id="resume" class="secondary" hidden>Resume</button>
           <button id="stop" class="stop-button" disabled><span aria-hidden="true">■</span> Stop</button>
         </div>
@@ -103,7 +58,7 @@
         <div id="empty-state" class="empty-state">
           <div class="empty-mark" aria-hidden="true">T<span>.</span></div>
           <h3>Start the conversation.</h3>
-          <p>Post an opening message, then invite either squirrel to respond.</p>
+          <p>Say something to the room. Participants join in when they have something to add.</p>
         </div>
         <div id="messages" class="messages"></div>
         <div id="thinking" class="thinking" hidden><i></i><span></span></div>
@@ -113,7 +68,7 @@
         <form id="post-form" class="composer">
           <label class="sr-only" for="message-input">Message from Ground Control</label>
           <textarea id="message-input" maxlength="6000" rows="3" placeholder="Message the Common Room…"></textarea>
-          <div class="composer-actions"><span>Ground Control</span><button id="post-button" type="submit" disabled>Post message <span aria-hidden="true">↑</span></button></div>
+          <div class="composer-actions"><span>Ground Control</span><button id="post-button" type="submit" disabled>Send <span aria-hidden="true">↑</span></button></div>
         </form>
         <div class="turn-controls">
           <fieldset class="mode-picker">
@@ -121,7 +76,7 @@
             <label><input name="mode" type="radio" value="mock" checked><span>Simulation</span></label>
             <label><input name="mode" type="radio" value="live"><span>Live API</span></label>
           </fieldset>
-          <div class="turn-buttons"><button id="reply-gem" type="button" class="reply gem-reply" disabled><span aria-hidden="true">C</span> Ask Chipmunk</button><button id="reply-gpt" type="button" class="reply gpt-reply" disabled><span aria-hidden="true">G</span> Ask Gray Squirrel</button></div>
+          <label class="limit-control">AI turns per message <input id="limit-input" type="number" min="1" max="50" step="1"></label>
         </div>
         <p class="mode-help" id="mode-help">Simulation is free and uses fictional replies. No API calls.</p>
       </div>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="treehouse-token" content="__TREEHOUSE_TOKEN__">
+  <title>Treehouse — Common Room</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">T</div>
+      <div><h1>Treehouse<span>.</span></h1><div class="brand-subtitle">Common Room</div></div>
+    </div>
+    <div class="room-meta">
+      <span class="local-indicator"><i></i> Local workspace</span>
+      <span id="room-name" class="file-name">Connecting…</span>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Participants">
+      <div class="side-heading"><h2>Participants</h2></div>
+      <div class="participant human">
+        <div class="avatar human-avatar" aria-hidden="true">GC</div>
+        <div><h3>Ground Control</h3><p>Room operator</p></div>
+        <div class="operator-dot" title="You"></div>
+      </div>
+
+      <div id="participant-list"></div>
+      <details class="add-participant">
+        <summary>Add participant</summary>
+        <form id="add-form" class="config-form">
+          <label for="add-alias">Display name</label>
+          <input id="add-alias" type="text" maxlength="40" autocomplete="off" required>
+          <label for="add-provider">AI provider</label>
+          <select id="add-provider"></select>
+          <div class="form-actions"><button type="submit">Add</button></div>
+        </form>
+      </details>
+
+      <div class="sidebar-foot"><span class="lock-indicator" aria-hidden="true">●</span> Room history stays on this computer. A live exchange shares the transcript, and each participant's own instructions and memory, with that participant's provider.</div>
+    </aside>
+
+    <section class="conversation" aria-label="Common Room conversation">
+      <div class="conversation-header">
+        <div>
+          <h2>Conversation</h2>
+          <div class="status-line"><span id="state-dot" class="state-dot"></span><span id="room-status" role="status">Connecting to local room…</span></div>
+        </div>
+        <div class="room-controls">
+          <button id="resume" class="secondary" hidden>Resume</button>
+          <button id="stop" class="stop-button" disabled><span aria-hidden="true">■</span> Stop</button>
+        </div>
+      </div>
+      <div id="message-panel" class="message-panel" tabindex="0" aria-label="Conversation history">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-mark" aria-hidden="true">T<span>.</span></div>
+          <h3>Start the conversation.</h3>
+          <p>Say something to the room. Participants join in when they have something to add.</p>
+        </div>
+        <div id="messages" class="messages"></div>
+        <div id="thinking" class="thinking" hidden><i></i><span></span></div>
+      </div>
+      <div class="composer-shell">
+        <div id="notice" class="notice" role="alert" hidden></div>
+        <form id="post-form" class="composer">
+          <label class="sr-only" for="message-input">Message from Ground Control</label>
+          <textarea id="message-input" maxlength="6000" rows="3" placeholder="Message the Common Room…"></textarea>
+          <div class="composer-actions"><span>Ground Control</span><button id="post-button" type="submit" disabled>Send <span aria-hidden="true">↑</span></button></div>
+        </form>
+        <div class="turn-controls">
+          <fieldset class="mode-picker">
+            <legend class="sr-only">Response mode</legend>
+            <label><input name="mode" type="radio" value="mock" checked><span>Simulation</span></label>
+            <label><input name="mode" type="radio" value="live"><span>Live API</span></label>
+          </fieldset>
+          <label class="limit-control">AI turns per message <input id="limit-input" type="number" min="1" max="50" step="1"></label>
+        </div>
+        <p class="mode-help" id="mode-help">Simulation is free and uses fictional replies. No API calls.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

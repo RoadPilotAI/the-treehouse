@@ -99,3 +99,22 @@ python live_smoke.py --continue-smoke --db "/path/to/saved-live-smoke.sqlite3"
 ```
 
 This authorizes only a single OpenAI call. The launcher requires the exact synthetic seed, one committed Gemini turn, matching recorded attempt, no pending or failed attempts, no existing GPT reply, no private notes, and a valid check phrase. Two ASCII words with internal hyphens are allowed; the second model must reproduce the exact phrase, including capitalization and hyphens. An already completed, uncertain, modified, or unrelated room cannot be continued by this command.
+
+## Live milestone — 2026-12-22 (Ground Control local time)
+
+**Experiment 001: PASS, based on Ground Control's supplied terminal output.** This is a narrow, supervised test; the local SQLite evidence database was not independently examined.
+
+| Event | Model | Reported elapsed time | Observed result |
+| --- | --- | --- | --- |
+| Independent OpenAI transport probe | `gpt-6.1-terra` | 2.6 s | PASS |
+| Independent Gemini transport probe | `gemini-3.5-flash-lite` | 1.1 s | PASS |
+| Gemini Common Room turn | `gemini-3.5-flash-lite` | 1.1 s | Recorded live reply, message 2 |
+| OpenAI turn after restart | `gpt-6.1-terra` | 3.8 s | Recorded live reply, message 3; exact check phrase acknowledged |
+
+The original Gemini model (`gemini-3.8-flash`) returned HTTP 503/timeout and one HTTP 400 without detail. A later structured 503 explicitly indicated high demand. Switching to Flash-Lite demonstrated successful transport; this does not prove general availability or a billing problem.
+
+The first two-turn launcher stopped because the original validator rejected internal hyphens. The Gemini response had already been committed. The validator was corrected and the continuation command reopened that same synthetic checkpoint, without requesting Gemini again. The fresh OpenAI process read the saved phrase and independently challenged Gemini's literary-review proposal; the launcher reported `Restart/continuity check: PASS`.
+
+**What this establishes:** live communication through both API adapters, a recorded Gemini-origin reply supplied to an OpenAI turn in a new process, exact acknowledgment of previously generated text, and a substantive follow-up. It does not establish unattended bidirectional loops, reliable long-running collaboration, blind independent assessment, identity continuity across existing browser sessions, or a verified provider cost. No keys or local runtime evidence are committed.
+
+Next milestone: a supervised Common Room operator interface with a shared conversation view, speaker-specific notes, explicitly bounded live turns, and a clear stop control. Preserve the tested command-line baseline.

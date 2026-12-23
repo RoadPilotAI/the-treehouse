@@ -29,7 +29,11 @@ SEED = (
 
 
 def extract(text, prefix):
-    match = re.search(r"(?m)^" + re.escape(prefix) + r":[ \t]*([A-Za-z]+ [A-Za-z]+)[ \t]*\r?$", text)
+    # Two ASCII words, each optionally containing internal ASCII hyphens.
+    # Compare the captured phrase exactly; do not normalize case or hyphens.
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    word = r"[A-Za-z]+(?:-[A-Za-z]+)*"
+    match = re.fullmatch(re.escape(prefix) + rf":[ \t]*({word} {word})[ \t]*", first_line)
     return match.group(1) if match else None
 
 
@@ -102,20 +106,43 @@ def probe(path, speaker, run=child):
     return passed
 
 
+def validate_checkpoint(path):
+    """Permit continuation of exactly the original synthetic one-turn checkpoint."""
+    if not path.is_file():
+        raise RoomError("The saved smoke-test database was not found.")
+    room = Room(path)
+    try:
+        history, attempts = room.history(), room.attempts()
+        has_notes = room.db.execute("SELECT 1 FROM notes LIMIT 1").fetchone() is not None
+        if (room.stopped() or has_notes or len(history) != 2 or len(attempts) != 1
+                or [m["id"] for m in history] != [1, 2]
+                or [m["speaker"] for m in history] != ["human", "gem"]
+                or [m["source"] for m in history] != ["human", "live"]
+                or history[0]["text"] != SEED
+                or attempts[0]["speaker"] != "gem" or attempts[0]["mode"] != "live"
+                or attempts[0]["snapshot"] != 1 or attempts[0]["message_id"] != 2
+                or attempts[0]["state"] != "recorded"):
+            raise RoomError("Not an untouched one-turn synthetic checkpoint; no second call made.")
+        phrase = extract(history[-1]["text"], "CHECK")
+        if not phrase:
+            raise RoomError("Gemini did not follow the check-phrase format; no second call made.")
+        return phrase
+    finally:
+        room.close()
+
+
 def experiment(path, run=child):
     """Each CLI invocation is a new process; the DB is their only room state."""
     if path.exists():
         raise RoomError("Choose a new database path. No existing room will be overwritten.")
     run(path, "post", SEED)
     run(path, "reply", "gem", "--live")
-    history, attempts = read_history(path)
-    if (len(history) != 2 or history[-1]["speaker"] != "gem"
-            or history[-1]["source"] != "live" or len(attempts) != 1
-            or attempts[0]["state"] != "recorded"):
-        raise RoomError("Gemini turn not verified in ledger; no second call made.")
-    phrase = extract(history[-1]["text"], "CHECK")
-    if not phrase:
-        raise RoomError("Gemini did not follow the check-phrase format; no second call made.")
+    return continue_experiment(path, run)
+
+
+def continue_experiment(path, run=child):
+    """Reuse the committed Gemini reply without calling Gemini again."""
+    phrase = validate_checkpoint(path)
     print("\nRestart checkpoint: recorded Gemini response; launching a fresh hub process.", flush=True)
     run(path, "reply", "gpt", "--live")
     history, attempts = read_history(path)
@@ -162,17 +189,27 @@ def configure(speakers=("gpt", "gem")):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=None)
-    parser.add_argument("--probe", choices=tuple(PROVIDERS),
-                        help="make one synthetic request to only the selected provider")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--probe", choices=tuple(PROVIDERS),
+                       help="make one synthetic request to only the selected provider")
+    modes.add_argument("--continue-smoke", action="store_true",
+                       help="reuse the untouched synthetic Gemini checkpoint; make one OpenAI call")
     args = parser.parse_args()
+    if args.continue_smoke and args.db is None:
+        parser.error("--continue-smoke requires the exact saved --db path")
     path = args.db or (Path.home() / ".treehouse2" /
                        f"live-smoke-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.sqlite3")
     path = path.expanduser().resolve()
-    if path.exists():
+    if path.exists() and not args.continue_smoke:
         print("Choose a fresh evidence database.", file=sys.stderr)
         return 1
     try:
-        if args.probe:
+        if args.continue_smoke:
+            phrase = validate_checkpoint(path)
+            configure(("gpt",))
+            print(f"Restored Chipmunk's existing check phrase: {phrase}")
+            print("Maximum: one potentially billable OpenAI call, no retries; Gemini will not be called again.")
+        elif args.probe:
             configure((args.probe,))
             print(f"This sends a synthetic prompt to {PROVIDERS[args.probe][1]}.")
             print("Maximum: one potentially billable call, no retries. No real personal notes are included.")
@@ -183,7 +220,12 @@ def main():
         if not sys.stdin.isatty() or input("Run this test? [type YES]: ").strip() != "YES":
             print("Cancelled before any provider call.")
             return 1
-        passed = probe(path, args.probe) if args.probe else experiment(path)
+        if args.continue_smoke:
+            passed = continue_experiment(path)
+        elif args.probe:
+            passed = probe(path, args.probe)
+        else:
+            passed = experiment(path)
         return 0 if passed else 1
     except (RoomError, subprocess.CalledProcessError, EOFError, KeyboardInterrupt) as exc:
         # Child failures print their local diagnostic; never print environment or key values.

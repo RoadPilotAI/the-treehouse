@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from live_smoke import child, configure, experiment, extract, probe
+from live_smoke import child, configure, experiment, extract, probe, continue_experiment, SEED
 from treehouse import Room, Reply, RoomError
 
 
@@ -106,10 +106,48 @@ class SmokeTests(unittest.TestCase):
         finally:
             room.close()
 
+    def test_continue_hyphenated_checkpoint_without_new_gem_call(self):
+        room = Room(self.path)
+        room.post(SEED)
+        room.turn("gem", FakeReply("CHECK: Zyxw-Vom Blix-Quarn\nTest a blind review."), "live")
+        room.close()
+        def run(path, *command):
+            self.commands.append(command)
+            self.assertEqual(command, ("reply", "gpt", "--live"))
+            room = Room(path)
+            try:
+                self.assertIn("Zyxw-Vom Blix-Quarn", room.context("gpt").payload())
+                room.turn("gpt", FakeReply("ACK: Zyxw-Vom Blix-Quarn\nMeasure agreement."), "live")
+            finally:
+                room.close()
+        self.assertTrue(continue_experiment(self.path, run))
+        self.assertEqual(self.commands, [("reply", "gpt", "--live")])
+        with self.assertRaises(RoomError):
+            continue_experiment(self.path, run)
+        self.assertEqual(len(self.commands), 1)
+
+    def test_continue_rejects_other_room_or_private_notes(self):
+        room = Room(self.path)
+        room.post(SEED)
+        room.turn("gem", FakeReply("CHECK: bramble orchid"), "live")
+        room.note("gpt", "private note must not be sent in synthetic test")
+        room.close()
+        with self.assertRaises(RoomError):
+            continue_experiment(self.path, self.run_fake)
+        self.assertFalse(self.commands)
+
+    def test_continue_rejects_missing_database(self):
+        with self.assertRaises(RoomError):
+            continue_experiment(self.path, self.run_fake)
+        self.assertFalse(self.path.exists())
+
     def test_extraction(self):
         self.assertEqual(extract("CHECK: bramble orchid\nNext.", "CHECK"), "bramble orchid")
         self.assertIsNone(extract("Not CHECK: bramble orchid", "CHECK"))
         self.assertIsNone(extract("ACK: one two three", "ACK"))
+        self.assertEqual(extract("CHECK: Zyxw-Vom Blix-Quarn\nNext.", "CHECK"), "Zyxw-Vom Blix-Quarn")
+        self.assertIsNone(extract("ACK: one--two three", "ACK"))
+        self.assertIsNone(extract("preamble\nACK: one two", "ACK"))
 
 
 if __name__ == "__main__":

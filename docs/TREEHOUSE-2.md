@@ -89,3 +89,13 @@ A probe requests only the selected provider's credentials and explicitly authori
 ### Request diagnostics
 
 For synthetic launcher calls only, structured provider HTTP errors can display a bounded, flattened provider status and message after redacting the submitted API key and recognizable credential patterns. Normal room calls hide error bodies. No raw provider body, request header, or key is saved. Gemini requests omit the optional candidate-count field (single response is the default) to avoid an unnecessary model-specific option. Keep the same model for a targeted diagnostic and do not automatically retry.
+
+### Continue an untouched one-turn checkpoint
+
+If the first live reply was saved but the launcher stopped before the second call, the operator may explicitly reuse the original evidence database:
+
+```sh
+python live_smoke.py --continue-smoke --db "/path/to/saved-live-smoke.sqlite3"
+```
+
+This authorizes only a single OpenAI call. The launcher requires the exact synthetic seed, one committed Gemini turn, matching recorded attempt, no pending or failed attempts, no existing GPT reply, no private notes, and a valid check phrase. Two ASCII words with internal hyphens are allowed; the second model must reproduce the exact phrase, including capitalization and hyphens. An already completed, uncertain, modified, or unrelated room cannot be continued by this command.

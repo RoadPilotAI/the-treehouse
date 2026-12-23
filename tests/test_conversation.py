@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common_room import CommonRoom
 from coordinator import addressed, next_speaker
-from treehouse import Reply, Room, RoomError, parse_pass
+from treehouse import Context, LiveAdapter, Reply, Room, RoomError, parse_pass
 
 PASS = '{"pass": true}'
 
@@ -294,6 +294,33 @@ class Scenarios(Base):
             self.assertEqual((message["source"], message["provider"], message["model"]), ("mock", "", "mock-v1"))
             self.assertTrue(message["text"].startswith("[SIMULATED]"))
         self.assertEqual(script.calls, [])
+
+
+class Claude(Base):
+    def test_claude_joins_the_room_through_the_messages_api(self):
+        app = CommonRoom(self.path, store=self.vault)
+        app.action({"action": "add_participant", "alias": "Claude", "provider": "anthropic"})
+        app.action({"action": "configure", "speaker": "p3", "key": "fixture-claude-key",
+                    "model": "claude-sonnet-5-6", "remember": True})
+        answer = {"id": "msg_1", "model": "claude-sonnet-5-6", "stop_reason": "end_turn",
+                  "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": "Hello from Claude."}]}
+        with patch("treehouse.post_json", return_value=answer) as post:
+            app.action({"action": "send", "text": "Claude, are you there?", "mode": "live", "confirm_live": True})
+            settle(app)
+        url, headers, body = post.call_args_list[0].args
+        self.assertEqual(url, "https://api.anthropic.com/v1/messages")
+        self.assertEqual(headers["x-api-key"], "fixture-claude-key")
+        self.assertIn("Your name in this room is Claude", body["system"])
+        last = app.state()["messages"][-1]
+        self.assertEqual((last["name"], last["text"], last["provider"]), ("Claude", "Hello from Claude.", "anthropic"))
+        self.assertNotIn(b"fixture-claude-key", self.path.read_bytes())
+
+    def test_truncated_or_refused_reply_is_withheld(self):
+        for reason in ("max_tokens", "refusal"):
+            adapter = LiveAdapter("p3", key="k", model="claude-sonnet-5-6", provider="anthropic")
+            with patch("treehouse.post_json", return_value={"stop_reason": reason, "content": []}):
+                with self.assertRaises(RoomError):
+                    adapter.generate(Context("p3", "", ()))
 
 
 class Rules(Base):

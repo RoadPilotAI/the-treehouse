@@ -21,6 +21,7 @@ HUMAN_ALIAS = "Ground Control"
 PROVIDERS = {
     "openai": {"label": "OpenAI", "env": "OPENAI", "default_model": "gpt-6.1-terra"},
     "gemini": {"label": "Gemini", "env": "GEMINI", "default_model": "gemini-3.5-flash-lite"},
+    "anthropic": {"label": "Anthropic (Claude)", "env": "ANTHROPIC", "default_model": "claude-sonnet-5-6"},
 }
 # First-run roster only: (id, alias, provider). Everything but the id is editable afterwards.
 # The ids "gpt" and "gem" are kept so that existing histories and saved keys still match.
@@ -30,6 +31,8 @@ NAMES = {HUMAN: HUMAN_ALIAS, **{p[0]: p[1] for p in DEFAULT_PARTICIPANTS}}
 MAX_TEXT = 6000
 MAX_CONTEXT = 24000
 MAX_OUTPUT = 512
+# Current Claude models think before answering, and thinking counts against this cap.
+MAX_OUTPUT_ANTHROPIC = 4096
 MAX_ALIAS = 40
 MAX_PARTICIPANTS = 8
 DEFAULT_LIMIT = 6
@@ -496,7 +499,7 @@ def provider_error_detail(error, headers):
         detail = " — ".join(part for part in (status, message) if part)
         # Never emit the credential supplied to either provider; also redact recognizable key patterns.
         for name, value in headers.items():
-            if name.lower() in ("authorization", "x-goog-api-key"):
+            if name.lower() in ("authorization", "x-goog-api-key", "x-api-key"):
                 for secret in (value, value.removeprefix("Bearer ")):
                     if secret:
                         detail = detail.replace(secret, "[REDACTED]")
@@ -559,6 +562,16 @@ class LiveAdapter:
         chunks = [part.get("text", "") for item in response.get("output", [])
                   if item.get("type") == "message" and item.get("role") == "assistant"
                   for part in item.get("content", []) if part.get("type") == "output_text"]
+        return Reply("\n".join(chunks), response.get("model") or self.model, response.get("id") or "")
+
+    def _anthropic(self, ctx):
+        response = post_json("https://api.anthropic.com/v1/messages",
+            {"x-api-key": self.key, "anthropic-version": "2023-06-01"},
+            {"model": self.model, "max_tokens": MAX_OUTPUT_ANTHROPIC, "system": ctx.instructions(),
+             "messages": [{"role": "user", "content": ctx.payload()}]})
+        if response.get("stop_reason") not in ("end_turn", "stop_sequence"):
+            raise RoomError("Claude response not complete; withheld.")
+        chunks = [block.get("text", "") for block in response.get("content", []) if block.get("type") == "text"]
         return Reply("\n".join(chunks), response.get("model") or self.model, response.get("id") or "")
 
     def _gemini(self, ctx):

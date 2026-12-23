@@ -34,6 +34,9 @@ It opens a browser page served from `127.0.0.1` only. History is stored in
 Each card has its own display name, provider, instructions, active switch, API key, model and private memory.
 *Add participant* brings in another one (up to 8). Chipmunk and Gray Squirrel are only the starting names.
 
+Providers are OpenAI, Gemini and Anthropic (Claude). For Claude, choose *Anthropic (Claude)* and paste an API
+key from the Claude Console under *API connection*. API use is billed separately from a claude.ai plan.
+
 Changing a participant's provider removes its saved key, so a key is never sent to the wrong company.
 
 Keys are held in memory unless you tick *Remember*, which uses Windows Credential Manager. On other

@@ -44,7 +44,7 @@ behaviour: a failed turn stops the room.
   Several messages in quick succession can leave several such requests running.
 - Each request carries at most 24,000 characters. Older messages are left out of what participants see
   (they stay in the database and on screen), and there is no summary of them.
-- Replies are capped at 512 output tokens. A longer reply is reported as incomplete and withheld.
+- Replies are capped at 512 output tokens (4,096 for Claude, whose thinking counts towards the cap). A longer reply is reported as incomplete and withheld.
 - Passing depends on the model following the instruction. "I'll pass" in prose is published as a message.
 - Addressing is name matching. Mentioning someone ("I disagree with Chipmunk") also moves them up the queue.
 - A name change applies to the whole transcript as shown and as sent. The name in use at the time is

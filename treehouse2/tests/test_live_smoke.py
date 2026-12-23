@@ -1,9 +1,11 @@
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from live_smoke import experiment, extract
+from live_smoke import child, configure, experiment, extract, probe
 from treehouse import Room, Reply, RoomError
 
 
@@ -58,6 +60,51 @@ class SmokeTests(unittest.TestCase):
         with self.assertRaises(RoomError):
             experiment(self.path, run)
         self.assertEqual(len(self.commands), 2)
+
+    def test_single_provider_probe(self):
+        def run(path, *command):
+            if command[0] == "post":
+                self.run_fake(path, *command)
+                return
+            self.commands.append(command)
+            self.assertEqual(command, ("reply", "gpt", "--live"))
+            room = Room(path)
+            try:
+                room.turn("gpt", FakeReply("TREEHOUSE-OK"), "live")
+            finally:
+                room.close()
+        self.assertTrue(probe(self.path, "gpt", run))
+        self.assertEqual(len(self.commands), 2)
+
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "fixture", "OPENAI_MODEL": "fixture-model"}, clear=True)
+    def test_single_provider_config_does_not_require_other_key(self):
+        configure(("gpt",))
+
+    @patch("live_smoke.time.monotonic", side_effect=[0, 5, 7])
+    @patch("live_smoke.subprocess.Popen")
+    def test_visible_progress(self, popen, clock):
+        popen.return_value.wait.side_effect = [subprocess.TimeoutExpired("fixture", 5), 0]
+        child(self.path, "reply", "gpt", "--live")
+        self.assertEqual(popen.return_value.wait.call_count, 2)
+
+    @patch("live_smoke.time.monotonic", side_effect=[0, 91])
+    @patch("live_smoke.subprocess.Popen")
+    def test_local_deadline_marks_pending_uncertain(self, popen, clock):
+        room = Room(self.path)
+        room.post("fixture")
+        room.db.execute("INSERT INTO attempts(speaker,snapshot,mode,context_hash,state,started) VALUES('gem',1,'live','hash','pending','now')")
+        room.close()
+        popen.return_value.wait.side_effect = [subprocess.TimeoutExpired("fixture", 5), 0]
+        popen.return_value.poll.return_value = None
+        with self.assertRaises(RoomError):
+            child(self.path, "reply", "gem", "--live")
+        popen.return_value.terminate.assert_called_once()
+        room = Room(self.path)
+        try:
+            self.assertTrue(room.stopped())
+            self.assertEqual(room.attempts()[0]["state"], "uncertain")
+        finally:
+            room.close()
 
     def test_extraction(self):
         self.assertEqual(extract("CHECK: bramble orchid\nNext.", "CHECK"), "bramble orchid")

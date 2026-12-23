@@ -74,3 +74,14 @@ python live_smoke.py
 If the environment variables are missing, the launcher prompts for the two API keys using hidden input, plus the exact model IDs available to the respective API accounts. Keys are held in process environment only (including child processes) and never written to the evidence database. It requires interactive confirmation before the first call. The first call asks Chipmunk to invent a two-word check phrase; the second runs in a fresh hub process and asks Gray Squirrel to reproduce it from the durable conversation before challenging the proposed test. A malformed first reply stops the test before the second request. The test reports a PASS only if both recorded turns and the exact phrase match.
 
 Get keys directly through the provider's portals, not through chat: [OpenAI API keys](https://platform.openai.com/api-keys), [Google AI Studio API keys](https://aistudio.google.com/apikey). Model identifiers must be selected from the provider's available models; the script does not guess account access. Keep the generated local evidence database outside the repository and do not publish it. A pass demonstrates the two-call synthetic exchange and data persistence, not long-session memory or autonomous operation.
+
+### Isolating provider failures
+
+If the two-call test fails on the first provider, test the providers independently rather than repeating the entire experiment:
+
+```sh
+python live_smoke.py --probe gpt
+python live_smoke.py --probe gem
+```
+
+A probe requests only the selected provider's credentials and explicitly authorizes one small synthetic request. A transport PASS confirms a recorded response, not collaboration. The launcher identifies the provider, prints elapsed time every five seconds while waiting, and reports a local 90-second deadline (the HTTP socket timeout remains 60 seconds). Interruption or deadline expiry stops the local child process, marks any pending attempt uncertain, and preserves the room. A provider may still process a submitted request remotely; no automatic retries are made.

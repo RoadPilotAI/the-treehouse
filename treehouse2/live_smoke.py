@@ -49,7 +49,7 @@ def child(path, *command):
     _, label = PROVIDERS[command[1]]
     print(f"Requesting one response from {label}...", flush=True)
     started = time.monotonic()
-    process = subprocess.Popen(argv)
+    process = subprocess.Popen(argv, env={**os.environ, "TREEHOUSE_SYNTHETIC_DIAGNOSTICS": "1"})
     try:
         while True:
             try:

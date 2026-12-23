@@ -1,10 +1,13 @@
+import io
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
-from treehouse import Room, RoomError, MockAdapter, Reply, LiveAdapter
+from treehouse import Room, RoomError, MockAdapter, Reply, LiveAdapter, post_json
 
 
 class TestRoom(unittest.TestCase):
@@ -141,12 +144,37 @@ class TestRoom(unittest.TestCase):
         self.room.post("seed")
         self.room.turn("gem", LiveAdapter("gem"), "live")
         self.assertEqual(self.room.history()[-1]["text"], "test reply")
+        self.assertNotIn("candidateCount", post.call_args.args[2]["generationConfig"])
         self.room.post("another seed")
         post.return_value["candidates"][0]["finishReason"] = "MAX_TOKENS"
         with self.assertRaises(RoomError):
             self.room.turn("gem", LiveAdapter("gem"), "live")
         self.assertTrue(self.room.stopped())
         self.assertEqual(len(self.room.history()), 3)
+
+    @patch.dict(os.environ, {"TREEHOUSE_SYNTHETIC_DIAGNOSTICS": "1"}, clear=True)
+    @patch("treehouse.build_opener")
+    def test_http_error_safe_synthetic_detail(self, opener):
+        secret = "fixture-secret"
+        response = {"error": {"status": "INVALID_ARGUMENT", "message": "Model rejected option. key=" + secret}}
+        opener.return_value.open.side_effect = HTTPError("https://example.invalid", 400, "bad request",
+            {}, io.BytesIO(json.dumps(response).encode()))
+        with self.assertRaises(RoomError) as failure:
+            post_json("https://example.invalid", {"x-goog-api-key": secret}, {})
+        self.assertIn("INVALID_ARGUMENT", str(failure.exception))
+        self.assertIn("Model rejected option", str(failure.exception))
+        self.assertNotIn(secret, str(failure.exception))
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("treehouse.build_opener")
+    def test_http_error_default_hides_body(self, opener):
+        response = {"error": {"message": "private provider message"}}
+        opener.return_value.open.side_effect = HTTPError("https://example.invalid", 400, "bad request",
+            {}, io.BytesIO(json.dumps(response).encode()))
+        with self.assertRaises(RoomError) as failure:
+            post_json("https://example.invalid", {"Authorization": "Bearer fictional"}, {})
+        self.assertNotIn("private provider message", str(failure.exception))
+        self.assertIn("400", str(failure.exception))
 
     @patch.dict(os.environ, {}, clear=True)
     def test_missing_keys(self):

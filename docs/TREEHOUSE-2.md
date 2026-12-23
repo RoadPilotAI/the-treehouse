@@ -85,3 +85,7 @@ python live_smoke.py --probe gem
 ```
 
 A probe requests only the selected provider's credentials and explicitly authorizes one small synthetic request. A transport PASS confirms a recorded response, not collaboration. The launcher identifies the provider, prints elapsed time every five seconds while waiting, and reports a local 90-second deadline (the HTTP socket timeout remains 60 seconds). Interruption or deadline expiry stops the local child process, marks any pending attempt uncertain, and preserves the room. A provider may still process a submitted request remotely; no automatic retries are made.
+
+### Request diagnostics
+
+For synthetic launcher calls only, structured provider HTTP errors can display a bounded, flattened provider status and message after redacting the submitted API key and recognizable credential patterns. Normal room calls hide error bodies. No raw provider body, request header, or key is saved. Gemini requests omit the optional candidate-count field (single response is the default) to avoid an unnecessary model-specific option. Keep the same model for a targeted diagnostic and do not automatically retry.

@@ -230,6 +230,38 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def provider_error_detail(error, headers):
+    """Bounded, redacted provider error message for synthetic diagnostic requests only."""
+    if os.environ.get("TREEHOUSE_SYNTHETIC_DIAGNOSTICS") != "1":
+        return ""
+    try:
+        raw = error.read(65537)
+        if len(raw) > 65536:
+            return ""
+        document = json.loads(raw)
+        info = document.get("error") if isinstance(document, dict) else None
+        if not isinstance(info, dict):
+            return ""
+        status = info.get("status") or info.get("type") or ""
+        message = info.get("message") or ""
+        status = status if isinstance(status, str) and re.fullmatch(r"[A-Za-z0-9_]{1,64}", status) else ""
+        message = message if isinstance(message, str) else ""
+        detail = " — ".join(part for part in (status, message) if part)
+        # Never emit the credential supplied to either provider; also redact recognizable key patterns.
+        for name, value in headers.items():
+            if name.lower() in ("authorization", "x-goog-api-key"):
+                for secret in (value, value.removeprefix("Bearer ")):
+                    if secret:
+                        detail = detail.replace(secret, "[REDACTED]")
+        detail = re.sub(r"(?i)(?:sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,})", "[REDACTED]", detail)
+        detail = re.sub(r"(?i)([?&](?:key|api_key|api-key|token)=)[^&\s]+", r"\1[REDACTED]", detail)
+        # Flatten whitespace/control characters; do not return raw response bodies or headers.
+        detail = " ".join("".join(c if c.isprintable() else " " for c in detail).split())
+        return detail[:600]
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
 def post_json(url, headers, body):
     request = Request(url, data=canonical(body).encode(), method="POST",
                       headers={"Content-Type": "application/json", **headers})
@@ -243,7 +275,12 @@ def post_json(url, headers, body):
             raise RoomError("Unexpected provider response.")
         return result
     except HTTPError as exc:
-        raise RoomError(f"Provider HTTP {exc.code}; no automatic retry.") from None
+        try:
+            detail = provider_error_detail(exc, headers)
+        finally:
+            exc.close()
+        extra = f" ({detail})" if detail else ""
+        raise RoomError(f"Provider HTTP {exc.code}{extra}; no automatic retry.") from None
     except (OSError, ValueError) as exc:
         raise RoomError(f"Provider request failed ({type(exc).__name__}); no automatic retry.") from None
 
@@ -276,7 +313,7 @@ class LiveAdapter:
             {"x-goog-api-key": self.key},
             {"systemInstruction": {"parts": [{"text": ctx.instructions()}]},
              "contents": [{"role": "user", "parts": [{"text": ctx.payload()}]}],
-             "generationConfig": {"candidateCount": 1, "maxOutputTokens": MAX_OUTPUT}})
+             "generationConfig": {"maxOutputTokens": MAX_OUTPUT}})
         candidates = response.get("candidates", [])
         if len(candidates) != 1 or candidates[0].get("finishReason") != "STOP":
             raise RoomError("Gemini response not complete; withheld.")

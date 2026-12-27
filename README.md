@@ -53,3 +53,7 @@ All tests use scripted or mocked providers and make no API calls. `live_smoke.py
 make billable calls, after asking.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the coordinator works and its limitations.
+
+## Browser Room (no API calls)
+
+Run `python browser_room.py` for a manual multi-tab workspace using ordinary ChatGPT sessions. It keeps the existing Common Room separate and does not automate ChatGPT or read its pages. See [Browser Room instructions](docs/BROWSER_ROOM.md).

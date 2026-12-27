@@ -59,7 +59,7 @@ function render(){
     const info=el("div","participant-info");info.append(el("h3","",p.name),el("p","","GPT Instant · manual"));
     const status=el("span","connection"+(t?.status==="answered"?" ready":""),open?(t?.status==="answered"&&blind?"Collected":t?.status||"Ready"):"Manual");
     line.append(avatar,info,status);card.append(line);
-    const actions=el("div","card-actions");actions.append(link(p.url));
+    const actions=el("div","card-actions");actions.append(link(open&&blind?CHAT:p.url,open&&blind?"Fresh chat ↗":"Open chat ↗"));
     actions.append(button(t?.prompt?"View prompt":"Prepare prompt","secondary",()=>{
       let old=selected;
       if(old && old.id!==p.id && $("reply").value.trim()&&!confirm("Discard the unrecorded pasted reply?"))return;

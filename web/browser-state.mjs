@@ -6,7 +6,7 @@ export function sessionUrl(value) {
   if (url.origin !== "https://chatgpt.com" || url.username || url.password ||
       !(url.pathname === "/" || /^\/c\/[A-Za-z0-9-]+\/?$/.test(url.pathname)) ||
       url.search || url.hash) throw new Error("Use a ChatGPT conversation link (https://chatgpt.com/c/…).");
-  return url.href;
+  return url.origin+(url.pathname.replace(/\/$/,"")||"/");
 }
 export function freshState() {
   return {version:1, revision:0, participants:[

@@ -1,0 +1,12 @@
+.chat-link{font-size:12px;font-weight:650;color:var(--forest);text-decoration:none;padding:8px 2px;display:inline-block}
+.chat-link:hover{text-decoration:underline}
+.card-actions {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center;justify-content:space-between}
+.card-actions button{font-size:11px;padding:7px 9px}
+.turn-panel{border-top:1px solid var(--line);padding:14px 36px;background:#f1f4ed;max-height:44vh;overflow:auto}
+.turn-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.turn-head h3{margin:0;font-size:14px}
+.turn-panel label{display:block;font-size:12px;color:var(--muted);margin:8px 0 5px}
+.turn-panel textarea{width:100%;border:1px solid #cfdacd;border-radius:8px;padding:8px;resize:vertical;background:#fff;color:var(--ink);line-height:1.5;font-size:12px}
+.turn-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.turn-actions button{font-size:12px;padding:7px 10px}
+@media(max-width:650px){.turn-panel{padding:12px 16px;max-height:40vh}.conversation{height:auto;min-height:calc(100dvh - 70px)}.message-panel{min-height:250px;max-height:55vh}}

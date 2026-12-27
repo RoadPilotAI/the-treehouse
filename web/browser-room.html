@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Treehouse — Browser Room</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/browser-room.css">
+  <script type="module" src="/browser-room.mjs"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark" aria-hidden="true">T</div>
+    <div><h1>Treehouse<span>.</span></h1><div class="brand-subtitle">Browser Room</div></div>
+  </div>
+  <div class="room-meta"><span class="local-indicator"><i></i> Local workspace</span><span class="file-name">Manual sessions · no API calls</span></div>
+</header>
+<main class="workspace">
+  <aside class="sidebar" aria-label="Participants">
+    <div class="side-heading"><h2>Participants</h2></div>
+    <div class="participant human"><div class="avatar human-avatar">GC</div><div><h3>Ground Control</h3><p>Room operator</p></div><div class="operator-dot"></div></div>
+    <div id="participants"></div>
+    <details class="add-participant" id="add-details"><summary>Add participant</summary>
+      <form id="add-form" class="config-form">
+        <label for="new-name">Display name</label><input id="new-name" required maxlength="40">
+        <label for="new-role">Role</label><textarea id="new-role" maxlength="1000" rows="2"></textarea>
+        <button>Add participant</button>
+      </form>
+    </details>
+    <p class="sidebar-foot">Open each participant in a separate ChatGPT tab and select Instant there. Copy prompts and paste replies yourself. Treehouse never signs in, reads or controls those tabs.</p>
+  </aside>
+  <section class="conversation" aria-label="Conversation">
+    <div class="conversation-header">
+      <div><h2>Conversation</h2><div class="status-line"><span id="dot" class="state-dot"></span><span id="status" role="status">Ready</span></div></div>
+      <div class="room-controls"><button id="export" class="secondary">Export</button><button id="reset" class="secondary">New room</button><button id="stop" class="stop-button" disabled>■ Stop</button></div>
+    </div>
+    <div id="message-panel" class="message-panel" tabindex="0">
+      <div id="empty-state" class="empty-state"><div class="empty-mark">T</div><h3>Start the conversation.</h3><p>Post a task, then bring each participant's reply into the room.</p></div>
+      <div id="messages" class="messages"></div>
+    </div>
+    <div class="turn-panel" id="turn-panel" hidden>
+      <div class="turn-head"><h3 id="turn-name"></h3><button class="link-button" id="close-turn">Close</button></div>
+      <label for="prompt">Prepared prompt (review before sharing)</label>
+      <textarea id="prompt" readonly rows="4"></textarea>
+      <div class="turn-actions"><button id="copy">Copy prompt</button><a id="open-chat" class="chat-link" target="_blank" rel="noopener noreferrer">Open ChatGPT tab ↗</a></div>
+      <label for="reply">Paste the participant’s response</label>
+      <textarea id="reply" rows="3" maxlength="40000" placeholder="Paste the complete reply here"></textarea>
+      <div class="turn-actions"><button id="record">Record reply</button><button id="pass" class="secondary">Record pass</button></div>
+    </div>
+    <div class="composer-shell">
+      <div id="notice" class="notice" role="alert" hidden></div>
+      <form id="post-form" class="composer">
+        <label class="sr-only" for="message-input">Message from Ground Control</label>
+        <textarea id="message-input" rows="3" maxlength="12000" placeholder="Message the room…"></textarea>
+        <div class="composer-actions"><span>Ground Control</span><button id="send" type="submit">Send ↑</button></div>
+      </form>
+      <div class="turn-controls"><fieldset class="mode-picker"><legend class="sr-only">Conversation mode</legend>
+        <label><input name="mode" type="radio" value="shared" checked><span>Common Room</span></label>
+        <label><input name="mode" type="radio" value="blind"><span>Independent round</span></label>
+      </fieldset></div>
+      <p class="mode-help" id="mode-help">Shared replies are visible immediately. Prepare each next prompt after recording the previous reply.</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>
